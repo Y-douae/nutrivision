@@ -1,30 +1,47 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nutrivision/models/food_entry.dart';
+import 'package:nutrivision/providers/food_provider.dart';
 
-import 'package:nutrivision/main.dart';
+// Petit raccourci pour créer un repas de test.
+FoodEntry repas(String id, String nom, DateTime date) {
+  return FoodEntry(
+    id: id,
+    dishName: nom,
+    portionLabel: 'Moyenne',
+    date: date,
+    assetPath: 'assets/images/salade.jpg',
+  );
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('Les repas sont triés par date (plus récent en premier)', () {
+    final food = FoodProvider();
+    food.addEntry(repas('1', 'Tajine', DateTime(2026, 12, 10)));
+    food.addEntry(repas('2', 'Pizza', DateTime(2026, 12, 12)));
+    food.addEntry(repas('3', 'Harira', DateTime(2026, 12, 11)));
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    final noms = food.entries.map((e) => e.dishName).toList();
+    expect(noms, ['Pizza', 'Harira', 'Tajine']);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('Supprimer un repas met à jour la liste et les compteurs', () {
+    final food = FoodProvider();
+    food.addEntry(repas('1', 'Tajine', DateTime(2026, 12, 10)));
+    food.addEntry(repas('2', 'Pizza', DateTime(2026, 12, 10)));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    food.deleteEntry('1');
+
+    expect(food.count, 1);
+    expect(food.countPerDay[DateTime(2026, 12, 10)], 1);
+  });
+
+  test('Le nom corrigé est bien celui enregistré', () {
+    final food = FoodProvider();
+    final entree = repas('1', 'Salade composée', DateTime(2026, 12, 14));
+    food.addEntry(entree);
+
+    food.updateEntry(entree.copyWith(dishName: 'Salade de thon'));
+
+    expect(food.entries.first.dishName, 'Salade de thon');
   });
 }
