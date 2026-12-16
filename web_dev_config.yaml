@@ -1,0 +1,6 @@
+# Port fixe pour "flutter run" sur le Web.
+# Chrome range la base SQLite (IndexedDB) par adresse ET par port :
+# un port aléatoire donne une base vide à chaque lancement.
+server:
+  host: "localhost"
+  port: 5000
