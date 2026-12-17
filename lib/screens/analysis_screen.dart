@@ -1,30 +1,41 @@
 // ----- Imports : on déclare les fichiers/packages dont on a besoin -----
+import 'package:flutter/foundation.dart';    // kIsWeb, Uint8List
 import 'package:flutter/material.dart';      // les widgets Flutter
-import 'package:provider/provider.dart';  
-import 'package:image_picker/image_picker.dart';
-import 'package:flutter/foundation.dart';   // context.read (séance 8)
+import 'package:image_picker/image_picker.dart'; // XFile : photo choisie
+import 'package:provider/provider.dart';     // context.read (séance 8)
+import '../data/food_catalog.dart';          // descriptions des plats
 import '../models/food_entry.dart';          // modèle d'un repas enregistré
 import '../models/food_sample.dart';         // modèle d'une image de la galerie
 import '../providers/food_provider.dart';    // la liste partagée des repas
+import '../services/meal_recognizer.dart';   // résultat d'une analyse
+import '../services/photo_recognizer.dart';  // modèle IA (.tflite)
+import '../theme/app_theme.dart';            // couleurs de l'application
+import '../utils/dates.dart';                // date en toutes lettres
+import '../widgets/meal_image.dart';         // image de démo ou photo
+import '../widgets/page_body.dart';          // largeur maximale du contenu
 
 // ----- Le widget : sa configuration (immuable) -----
 // StatefulWidget car l'écran contient des valeurs qui changent
 // (portion, date, texte saisi). Séance 6.
+// Trois usages : image de démo (sample), photo de l'utilisateur
+// (selectedImage) ou modification d'un repas existant (entry).
 class AnalysisScreen extends StatefulWidget {
-  // Le plat choisi dans la galerie, reçu par le constructeur (séance 7).
-final FoodSample? sample;
-final XFile? selectedImage;
-final String? proposedDish;
-// Repas existant : l'écran sert alors à le modifier.
-final FoodEntry? entry;
+  final FoodSample? sample;
+  final XFile? selectedImage;
+  final FoodEntry? entry;
 
-const AnalysisScreen({
-  super.key,
-  this.sample,
-  this.selectedImage,
-  this.proposedDish,
-  this.entry,
-});
+  // Résultat déjà calculé (utilisé par les tests). Sinon, une photo
+  // choisie est analysée par le modèle IA à l'ouverture de l'écran.
+  final RecognitionResult? recognition;
+
+  const AnalysisScreen({
+    super.key,
+    this.sample,
+    this.selectedImage,
+    this.entry,
+    this.recognition,
+  });
+
   // Relie le widget à son State, qui contient les données modifiables.
   @override
   State<AnalysisScreen> createState() => _AnalysisScreenState();
@@ -49,28 +60,72 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   DateTime date = DateTime.now();
   bool isSaving = false; // évite un double enregistrement
 
+  // Plat du catalogue dont on affiche la description.
+  String? selectedDish;
+
+  // Résultat du modèle IA pour la photo choisie.
+  RecognitionResult? recognition;
+  bool isAnalysing = false;
+
+  // Contenu de la photo choisie, lu une seule fois.
+  Future<Uint8List>? photoBytes;
+
   bool get isEditing => widget.entry != null;
 
   // Appelée une seule fois, à la création du State.
   @override
   void initState() {
     super.initState();
-    // Le champ "Nom du plat" est prérempli avec la proposition simulée.
-    // "widget.sample" : on accède au widget depuis son State.
-    nameController = TextEditingController(
-        text: widget.entry?.dishName ??
-            widget.sample?.proposedDish ??
-            widget.proposedDish ??
-            '',
-    );
+    final entry = widget.entry;
+    final proposed = widget.sample?.proposedDish ?? '';
+
+    // Le champ "Nom du plat" est prérempli : nom enregistré (modification)
+    // ou plat proposé par la simulation (image de démo).
+    selectedDish = entry?.dishName ?? (proposed.isEmpty ? null : proposed);
+    nameController = TextEditingController(text: selectedDish ?? '');
 
     // En modification, on reprend les valeurs enregistrées.
-    final entry = widget.entry;
     if (entry != null) {
       portion = entry.portionLabel;
       date = entry.date;
       notesController.text = entry.notes;
     }
+
+    photoBytes = widget.selectedImage?.readAsBytes();
+    recognition = widget.recognition;
+    if (photoBytes != null && recognition == null && !isEditing) {
+      analysePhoto();
+    }
+  }
+
+  // Envoie la photo au modèle de deep learning, sur l'appareil.
+  Future<void> analysePhoto() async {
+    setState(() => isAnalysing = true);
+    RecognitionResult? result;
+    try {
+      result = await PhotoRecognizer().recognize(await photoBytes!);
+    } catch (e) {
+      // Fichier illisible : l'utilisateur saisit le nom lui-même.
+      debugPrint('ANALYSE IMPOSSIBLE : $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      isAnalysing = false;
+      recognition = result;
+      // On ne remplace pas un nom déjà saisi par l'utilisateur.
+      final dish = result?.dish;
+      if (dish != null && nameController.text.trim().isEmpty) {
+        chooseDish(dish);
+      }
+    });
+  }
+
+  // L'utilisateur choisit un plat proposé : on remplit le nom.
+  void chooseDish(String dish) {
+    setState(() {
+      selectedDish = dish;
+      nameController.text = dish;
+    });
   }
 
   // Appelée quand l'écran est retiré : on libère les controllers
@@ -102,76 +157,72 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     }
   }
 
-  // Valide le formulaire puis enregistre le repas.
-  
-Future<void> save() async {
-  // Vérifier les champs du formulaire.
-  final isValid = formKey.currentState!.validate();
-  if (!isValid || isSaving) return;
+  // Valide le formulaire puis enregistre le repas dans la base SQLite.
+  Future<void> save() async {
+    // validate() exécute tous les validator ; true si tout est correct.
+    final isValid = formKey.currentState!.validate();
+    if (!isValid || isSaving) return;
 
-  setState(() => isSaving = true);
+    setState(() => isSaving = true);
 
-  // Lus avant tout await.
-  final food = context.read<FoodProvider>();
-  final navigator = Navigator.of(context);
-  final messenger = ScaffoldMessenger.of(context);
+    // Lus avant tout await.
+    final food = context.read<FoodProvider>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
 
-  try {
-    if (isEditing) {
-      await food.updateEntry(
-        widget.entry!.copyWith(
+    try {
+      if (isEditing) {
+        await food.updateEntry(
+          widget.entry!.copyWith(
+            dishName: nameController.text.trim(),
+            portionLabel: portion,
+            date: date,
+            notes: notesController.text.trim(),
+          ),
+        );
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Modifications enregistrées')),
+        );
+        // Retour à la fiche du repas.
+        if (mounted) navigator.pop();
+        return;
+      }
+
+      await food.addEntry(
+        FoodEntry(
+          // Identifiant unique basé sur l'heure actuelle.
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          // Le nom CORRIGÉ par l'utilisateur est celui enregistré
+          // (test de validation du sujet). trim() enlève les espaces.
           dishName: nameController.text.trim(),
           portionLabel: portion,
           date: date,
+          // Image de démonstration, ou chaîne vide pour une photo.
+          assetPath: widget.sample?.assetPath ?? '',
+          // Chemin disponible sur Android, pas sur Web.
+          localImagePath: kIsWeb ? null : widget.selectedImage?.path,
+          // Contenu de la photo, enregistré dans la base (Web et Android).
+          imageBytes: photoBytes == null ? null : await photoBytes!,
           notes: notesController.text.trim(),
         ),
       );
-      // Retour à la fiche du repas.
-      if (mounted) navigator.pop();
-      return;
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Repas enregistré dans le journal')),
+      );
+      // Retour jusqu'au premier écran de la pile (séance 7 : pile Navigator).
+      if (mounted) navigator.popUntil((route) => route.isFirst);
+    } catch (e) {
+      debugPrint('ERREUR ENREGISTREMENT SQLITE : $e');
+      if (!mounted) return;
+      setState(() => isSaving = false);
+      messenger.showSnackBar(
+        const SnackBar(content: Text("L'enregistrement a échoué.")),
+      );
     }
-
-    // Récupérer les données de la photo sélectionnée.
-    final imageBytes = widget.selectedImage == null
-        ? null
-        : await widget.selectedImage!.readAsBytes();
-
-    // Enregistrer le repas dans le Provider.
-    await food.addEntry(
-      FoodEntry(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        dishName: nameController.text.trim(),
-        portionLabel: portion,
-        date: date,
-
-        // Image de démonstration, ou chaîne vide pour une photo.
-        assetPath: widget.sample?.assetPath ?? '',
-
-        // Chemin disponible sur Android, pas sur Web.
-        localImagePath: !kIsWeb
-            ? widget.selectedImage?.path
-            : null,
-
-        // Données de l'image compatibles Web et Android.
-        imageBytes: imageBytes,
-
-        notes: notesController.text.trim(),
-      ),
-    );
-
-    // Retourner à l'écran principal.
-    if (mounted) navigator.popUntil((route) => route.isFirst);
-  } catch (e) {
-    debugPrint('ERREUR ENREGISTREMENT SQLITE : $e');
-    if (!mounted) return;
-    setState(() => isSaving = false);
-    messenger.showSnackBar(
-      const SnackBar(content: Text("L'enregistrement a échoué.")),
-    );
   }
-}
 
-    // build() décrit l'interface à partir de l'état actuel (séance 6).
+  // build() décrit l'interface à partir de l'état actuel (séance 6).
   // Il est rappelé après chaque setState.
   @override
   Widget build(BuildContext context) {
@@ -179,130 +230,195 @@ Future<void> save() async {
       // Barre du haut. Le bouton retour apparaît automatiquement
       // (séance 7, slide 12).
       appBar: AppBar(
-        title: Text(isEditing ? 'Modifier le repas' : 'Analyse'),
+        title: Text(isEditing ? 'Modifier le repas' : 'Vérifier le repas'),
       ),
       body: SafeArea(                    // évite l'encoche et les barres système
         child: SingleChildScrollView(    // l'écran défile : pas de débordement
-          padding: const EdgeInsets.all(16),
-          child: Form(                   // regroupe les champs à valider ensemble
-            key: formKey,
-            child: Column(               // empile les éléments verticalement
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Le build ne montre que la STRUCTURE : chaque morceau
-                // est défini dans une méthode plus bas (chapitre 4,
-                // décomposer l'interface en petits morceaux).
-                buildImage(),
-                const SizedBox(height: 16),   // espace vertical
-                if (!isEditing) ...[
-                  buildSimulationBox(),
-                  const SizedBox(height: 16),
-                ],
-                buildNameField(),
-                const SizedBox(height: 16),
-                buildPortionField(),
-                const SizedBox(height: 16),
-                buildDateTile(),
-                const SizedBox(height: 16),
-                buildNotesField(),
-                const SizedBox(height: 24),
-                buildSaveButton(),
-              ],
+          padding: const EdgeInsets.only(top: 8, bottom: 32),
+          child: PageBody(
+            child: Form(                 // regroupe les champs à valider ensemble
+              key: formKey,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Téléphone : tout est empilé.
+                  if (constraints.maxWidth < 700) {
+                    return Column(
+                      children: [
+                        buildImage(),
+                        const SizedBox(height: 16),
+                        buildFields(),
+                      ],
+                    );
+                  }
+                  // Grand écran : photo à gauche, formulaire à droite.
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: buildImage()),
+                      const SizedBox(width: 32),
+                      Expanded(child: buildFields()),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
     );
   }
-    // Image choisie, visible AVANT l'enregistrement (test du sujet).
-Widget buildImage() {
-  // Photo déjà enregistrée (modification).
-  final savedBytes = widget.entry?.imageBytes;
-  if (savedBytes != null) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Image.memory(
-        savedBytes,
-        height: 200,
-        width: double.infinity,
-        fit: BoxFit.cover,
-      ),
+
+  // Résultat de l'analyse puis champs du formulaire.
+  Widget buildFields() {
+    return Column(
+      children: [
+        if (!isEditing) ...[
+          buildResultBox(),
+          const SizedBox(height: 20),
+        ],
+        buildNameField(),
+        const SizedBox(height: 16),
+        buildPortionField(),
+        const SizedBox(height: 16),
+        buildDateTile(),
+        const SizedBox(height: 16),
+        buildNotesField(),
+        const SizedBox(height: 24),
+        buildSaveButton(),
+      ],
     );
   }
 
-  // Photo choisie depuis le téléphone.
-  if (widget.selectedImage != null) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: FutureBuilder(
-        future: widget.selectedImage!.readAsBytes(),
+  // Image choisie, visible AVANT l'enregistrement (test du sujet).
+  Widget buildImage() {
+    final Widget image;
+    final entry = widget.entry;
+    if (entry != null) {
+      image = MealImage.entry(entry);
+    } else if (photoBytes != null) {
+      // La photo est lue de façon asynchrone : chargement en attendant.
+      image = FutureBuilder<Uint8List>(
+        future: photoBytes,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SizedBox(
-              height: 200,
-              child: Center(child: CircularProgressIndicator()),
-            );
+          if (snapshot.hasError) return const MealImage();
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
           }
-
-          if (snapshot.hasError || !snapshot.hasData) {
-            return const SizedBox(
-              height: 200,
-              child: Center(child: Text('Image indisponible')),
-            );
-          }
-
-          return Image.memory(
-            snapshot.data!,
-            height: 200,
-            width: double.infinity,
-            fit: BoxFit.cover,
-          );
+          return MealImage(bytes: snapshot.data);
         },
+      );
+    } else {
+      // Image de démo ; gère aussi le cas "image absente".
+      image = MealImage(assetPath: widget.sample?.assetPath ?? '');
+    }
+
+    return AspectRatio(
+      aspectRatio: 3 / 2,
+      child: ClipRRect(                        // arrondit les coins de l'image
+        borderRadius: BorderRadius.circular(20),
+        child: image,
       ),
     );
   }
 
-  // Image de démonstration.
-  final assetPath = widget.sample?.assetPath ?? widget.entry?.assetPath ?? '';
-  if (assetPath.isNotEmpty) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Image.asset(
-        assetPath,
-        height: 200,
+  // Encadré : résultat de l'analyse. La mention "simulation" est obligatoire
+  // quand aucun modèle IA réel n'est exécuté (sujet, section 6).
+  Widget buildResultBox() {
+    final text = Theme.of(context).textTheme;
+
+    if (isAnalysing) {
+      return Container(
         width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return const SizedBox(
-            height: 200,
-            child: Center(child: Text('Image indisponible')),
-          );
-        },
-      ),
-    );
-  }
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.mint,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Expanded(child: Text('Analyse de la photo par le modèle IA…')),
+          ],
+        ),
+      );
+    }
 
-  return const SizedBox(
-    height: 200,
-    child: Center(child: Text('Aucune image sélectionnée')),
-  );
-}
-  // Encadré vert : résultat de la simulation, avec la mention obligatoire
-  // "simulation locale" / "résultat illustratif" (sujet, section 6).
-  Widget buildSimulationBox() {
+    final result = recognition;
+    // Photo : plat trouvé par l'analyse. Démo : plat lié à l'image.
+    final proposed = widget.sample?.proposedDish ?? '';
+    final String? recognized;
+    if (result != null) {
+      recognized = result.dish;
+    } else {
+      recognized = proposed.isEmpty ? null : proposed;
+    }
+    final isSimulation = result?.isSimulation ?? true;
+    final confidence = result?.confidence;
+    final suggestions = result?.suggestions ?? const <String>[];
+    // Description issue du catalogue local (null si aucun plat choisi).
+    final description = dishDescriptions[selectedDish];
+
+    final source = isSimulation ? 'simulation' : 'modèle IA';
+    final title = recognized != null
+        ? 'Plat reconnu ($source) : $recognized'
+        : 'Plat non reconnu ($source)';
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.green.shade50,
+        color: recognized != null ? AppColors.mint : AppColors.saffronLight,
         borderRadius: BorderRadius.circular(12),
       ),
-      // Deux chaînes côte à côte sont collées automatiquement par Dart.
-      // ${...} insère une valeur dans le texte (chapitre 2, section 2.6).
-      child: Text(
-        'Plat reconnu (simulation locale) : '
-        '${widget.sample?.proposedDish ?? widget.proposedDish ?? "À identifier"}\n'
-        'Résultat illustratif : aucun modèle IA réel n\'est exécuté.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: text.titleMedium),
+          if (confidence != null)
+            Text('Confiance du modèle : ${(confidence * 100).round()} %'),
+          if (description != null) ...[
+            const SizedBox(height: 8),
+            Text(description),
+          ],
+          // Autres plats possibles : un appui remplace le nom proposé.
+          if (suggestions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              recognized != null
+                  ? 'Ce n\'est pas le bon plat ? Choisissez-en un autre ou '
+                      'corrigez le nom.'
+                  : 'Choisissez un plat ou saisissez son nom ci-dessous.',
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: suggestions
+                  .map(
+                    (dish) => ChoiceChip(
+                      label: Text(dish),
+                      selected: dish == selectedDish,
+                      onSelected: (_) => chooseDish(dish),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            '${isSimulation ? 'Résultat illustratif : aucun modèle IA réel '
+                'n\'est exécuté.' : 'Le modèle peut se tromper, surtout sur '
+                'un plat qu\'il ne connaît pas : vérifiez le nom.'} '
+            'La portion et les apports réels ne peuvent pas être déduits '
+            'de façon fiable d\'une simple photo.',
+            style: text.bodySmall,
+          ),
+        ],
       ),
     );
   }
@@ -313,7 +429,6 @@ Widget buildImage() {
       controller: nameController,          // relie le champ au controller
       decoration: const InputDecoration(
         labelText: 'Nom du plat',
-        border: OutlineInputBorder(),
       ),
       // validator : retourne un message si erreur, null si tout va bien
       // (séance 6, slide 28).
@@ -335,7 +450,6 @@ Widget buildImage() {
       initialValue: portion,               // valeur affichée au départ
       decoration: const InputDecoration(
         labelText: 'Portion approximative',
-        border: OutlineInputBorder(),
       ),
       // On transforme chaque texte de la liste en élément de menu
       // (map + toList : chapitre 3, section 3.12).
@@ -355,11 +469,12 @@ Widget buildImage() {
   Widget buildDateTile() {
     return ListTile(
       shape: RoundedRectangleBorder(       // bordure pour ressembler aux champs
-        side: const BorderSide(color: Colors.grey),
-        borderRadius: BorderRadius.circular(4),
+        side: const BorderSide(color: AppColors.line),
+        borderRadius: BorderRadius.circular(12),
       ),
+      tileColor: Colors.white,
       leading: const Icon(Icons.calendar_today),
-      title: Text('Date : ${date.day}/${date.month}/${date.year}'),
+      title: Text(formatDate(date)),
       trailing: const Icon(Icons.edit),
       onTap: pickDate,                     // touche = ouvre le calendrier
     );
@@ -372,7 +487,6 @@ Widget buildImage() {
       maxLines: 2,
       decoration: const InputDecoration(
         labelText: 'Notes (facultatif)',
-        border: OutlineInputBorder(),
       ),
     );
   }

@@ -16,6 +16,7 @@ const Map<String, String> dishDescriptions = {
   'Salade composée': 'Plat froid à base de légumes crus variés.',
   'Tajine': 'Plat mijoté traditionnel marocain, cuit dans un plat en terre.',
   'Couscous': 'Semoule de blé servie avec légumes et souvent de la viande.',
+  'Burger': 'Pain rond garni d\'une galette, de crudités et de sauce.',
   'Pizza': 'Pâte cuite au four garnie de sauce tomate et de fromage.',
   'Harira': 'Soupe marocaine à base de tomates, lentilles et pois chiches.',
   'Omelette': 'Œufs battus cuits à la poêle, nature ou garnis.',
