@@ -1,0 +1,25 @@
+
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "nutrivision-5bde4",
+          "appId": "1:986516102415:android:e4508eaac57a4494ea327a",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "nutrivision-5bde4",
+          "configurations": {
+            "android": "1:986516102415:android:e4508eaac57a4494ea327a"
+          }
+        }
+      }
+    }
+  }
+}

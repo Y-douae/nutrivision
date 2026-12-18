@@ -34,7 +34,27 @@ class JournalScreen extends StatelessWidget {
                 // de l'accueil se mettent à jour.
                 trailing: IconButton(
                   icon: const Icon(Icons.delete),
-                  onPressed: () => food.deleteEntry(entry.id),
+                  onPressed: () async {
+  try {
+    await food.deleteEntry(entry.id);
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Repas supprimé avec succès.'),
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Erreur lors de la suppression : $e'),
+      ),
+    );
+  }
+},
                 ),
                 // On passe le repas touché à l'écran de détails.
                 onTap: () {

@@ -77,31 +77,42 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   }
 
   // Valide le formulaire puis enregistre le repas.
-  void save() {
-    // validate() exécute tous les validator ; true si tout est correct.
-    final isValid = formKey.currentState!.validate();
-    // Si une erreur existe, les messages s'affichent et on s'arrête.
-    if (!isValid) return;
+  Future<void> save() async {
+  final isValid = formKey.currentState!.validate();
 
-    // read, pas watch : on déclenche une ACTION, on n'écoute pas
-    // (séance 8, slide 33).
-    context.read<FoodProvider>().addEntry(
-          FoodEntry(
-            // Identifiant unique basé sur l'heure actuelle.
-            id: DateTime.now().millisecondsSinceEpoch.toString(),
-            // Le nom CORRIGÉ par l'utilisateur est celui enregistré
-            // (test de validation du sujet). trim() enlève les espaces.
-            dishName: nameController.text.trim(),
-            portionLabel: portion,
-            date: date,
-            assetPath: widget.sample.assetPath,
-            notes: notesController.text.trim(),
-          ),
-        );
+  if (!isValid) return;
 
-    // Retour jusqu'au premier écran de la pile (séance 7 : pile Navigator).
+  try {
+    await context.read<FoodProvider>().addEntry(
+      FoodEntry(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        dishName: nameController.text.trim(),
+        portionLabel: portion,
+        date: date,
+        assetPath: widget.sample.assetPath,
+        notes: notesController.text.trim(),
+      ),
+    );
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Repas enregistré avec succès !'),
+      ),
+    );
+
     Navigator.popUntil(context, (route) => route.isFirst);
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Erreur lors de l’enregistrement : $e'),
+      ),
+    );
   }
+}
     // build() décrit l'interface à partir de l'état actuel (séance 6).
   // Il est rappelé après chaque setState.
   @override
