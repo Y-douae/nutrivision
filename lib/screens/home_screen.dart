@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../auth/logout_button.dart';
 import '../data/food_catalog.dart';
 import '../models/food_sample.dart';
 import '../providers/food_provider.dart';
@@ -271,9 +272,16 @@ class HomeScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'NutriVision',
-          style: text.titleLarge?.copyWith(color: AppColors.saffron),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'NutriVision',
+                style: text.titleLarge?.copyWith(color: AppColors.saffron),
+              ),
+            ),
+            const LogoutButton(color: Colors.white),
+          ],
         ),
         const SizedBox(height: 12),
         Text(

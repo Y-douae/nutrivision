@@ -8,7 +8,21 @@ class FoodProvider extends ChangeNotifier {
   FoodProvider({DatabaseHelper? database})
       : _db = database ?? DatabaseHelper.instance;
 
-  final DatabaseHelper _db;
+  DatabaseHelper _db;
+
+  // Augmente à chaque chargement : un ancien chargement qui se termine
+  // après un changement de compte est ignoré.
+  int _loadGeneration = 0;
+
+  // Changer de compte (connexion ou déconnexion) : on ouvre la base du
+  // compte et on recharge ses repas. uid null = aucun compte connecté.
+  Future<void> switchUser(String? uid) async {
+    _db = DatabaseHelper.forUser(uid);
+    _entries.clear();
+    notifyListeners();
+    if (uid == null) return;
+    await loadEntries();
+  }
 
   final List<FoodEntry> _entries = [];
 
@@ -31,28 +45,30 @@ class FoodProvider extends ChangeNotifier {
   // Nombre total de repas.
   int get count => _entries.length;
 
-  // Charger les repas depuis SQLite au démarrage.
-  
-
-Future<void> loadEntries() async {
-  _isLoading = true;
-  _errorMessage = null;
-  notifyListeners();
-
-  try {
-    final savedEntries = await _db.getEntries();
-
-    _entries
-      ..clear()
-      ..addAll(savedEntries);
-  } catch (e) {
-    _errorMessage = 'Impossible de charger les repas.';
-  } finally {
-    _isLoading = false;
+  // Charger les repas depuis SQLite.
+  Future<void> loadEntries() async {
+    final generation = ++_loadGeneration;
+    final db = _db;
+    _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
-  }
-}
 
+    try {
+      final savedEntries = await db.getEntries();
+      if (generation != _loadGeneration) return;
+      _entries
+        ..clear()
+        ..addAll(savedEntries);
+    } catch (e) {
+      if (generation != _loadGeneration) return;
+      _errorMessage = 'Impossible de charger les repas.';
+    } finally {
+      if (generation == _loadGeneration) {
+        _isLoading = false;
+        notifyListeners();
+      }
+    }
+  }
 
   // Ajouter un repas.
   Future<void> addEntry(FoodEntry entry) async {

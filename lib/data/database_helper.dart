@@ -16,6 +16,20 @@ class DatabaseHelper {
 
   static final DatabaseHelper instance = DatabaseHelper._();
 
+  // Une base par compte : les repas d'un utilisateur ne sont jamais
+  // mélangés avec ceux d'un autre sur le même appareil.
+  static final Map<String, DatabaseHelper> _perUser = {};
+
+  // Base du compte [uid], ou base locale commune si aucun compte
+  // (plateformes où Firebase n'est pas configuré).
+  static DatabaseHelper forUser(String? uid) {
+    if (uid == null) return instance;
+    return _perUser.putIfAbsent(
+      uid,
+      () => DatabaseHelper._('nutrivision_$uid.db'),
+    );
+  }
+
   // On mémorise le Future (et non la base) : deux appels simultanés
   // partagent ainsi la même ouverture.
   Future<Database>? _database;
