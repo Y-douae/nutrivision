@@ -20,4 +20,9 @@ const Map<String, String> dishDescriptions = {
   'Pizza': 'Pâte cuite au four garnie de sauce tomate et de fromage.',
   'Harira': 'Soupe marocaine à base de tomates, lentilles et pois chiches.',
   'Omelette': 'Œufs battus cuits à la poêle, nature ou garnis.',
+  'Bastila': 'Feuilleté marocain sucré-salé, souvent garni de volaille et d\'amandes.',
+  'Bessara': 'Purée marocaine de fèves sèches, servie chaude avec de l\'huile d\'olive.',
+  'Loubia': 'Haricots blancs mijotés dans une sauce tomate épicée.',
+  'Mechoui': 'Agneau rôti lentement, spécialité marocaine des grandes occasions.',
+  'Tacos': 'Galette garnie de viande, de crudités et de sauce.',
 };

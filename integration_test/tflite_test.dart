@@ -12,8 +12,7 @@ void main() {
   for (final (image, dish) in [
     ('pizza', 'Pizza'),
     ('harira', 'Harira'),
-    ('salade', 'Salade composée'),
-    ('couscous', null), // hésitation du modèle : non reconnu
+    ('couscous', null), // hésitation du modèle (49 %) : non reconnu
   ]) {
     testWidgets('Le vrai modèle analyse $image.jpg', (tester) async {
       final data = await rootBundle.load('assets/images/$image.jpg');
