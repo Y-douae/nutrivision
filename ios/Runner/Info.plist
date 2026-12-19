@@ -47,6 +47,10 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>NutriVision utilise la caméra pour photographier vos repas et les analyser.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>NutriVision accède à vos photos pour analyser une image de repas.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

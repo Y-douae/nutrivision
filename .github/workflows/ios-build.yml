@@ -1,0 +1,38 @@
+# Compile l'app iOS sur une machine macOS GitHub et produit un .ipa non signé.
+# Le .ipa s'installe ensuite sur l'iPhone depuis Windows avec Sideloadly,
+# qui le signe avec ton identifiant Apple.
+name: Build iOS (ipa non signé)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, yassine-modele]
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Build iOS sans signature
+        run: flutter build ios --release --no-codesign
+
+      - name: Création du .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr nutrivision.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nutrivision-ios
+          path: nutrivision.ipa
